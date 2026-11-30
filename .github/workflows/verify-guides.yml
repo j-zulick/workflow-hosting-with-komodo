@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Full current main commit SHA to publish (leave blank to verify only)
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -117,3 +122,24 @@ jobs:
           if test -f "$RUNNER_TEMP/workflow-lab-windmill.env"; then
             docker compose -p workflow-lab-windmill --env-file "$RUNNER_TEMP/workflow-lab-windmill.env" -f examples/windmill/compose.yaml down -v
           fi
+
+  publish-release:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.expected_commit != ''))
+    needs: [n8n-upgrade, windmill-worker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: public-release-publisher
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+      - name: Publish and read back the verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BEFORE: ${{ github.event.before }}
+          RELEASE_EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: bash tools/publish-release.sh
